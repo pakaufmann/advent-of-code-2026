@@ -3,7 +3,6 @@ import Day7.From
 import Day7.Point
 import Day7.part1
 import Day7.part2
-import Day7.resolve
 import com.microsoft.z3.Context
 import com.microsoft.z3.Expr
 import com.microsoft.z3.RatNum
@@ -75,7 +74,6 @@ object Day7 {
                         solver.add(ctx.mkEq(ax, ctx.mkAdd(bx, ctx.mkReal(instruction.x))))
                         solver.add(ctx.mkEq(ay, ctx.mkAdd(by, ctx.mkReal(instruction.y))))
                     }
-
                     is Between -> {
                         val (cx, cy) = point(instruction.name)
                         val (ax, ay) = point(instruction.a)
@@ -92,7 +90,6 @@ object Day7 {
                 return expr.numerator.int64 / expr.denominator.int64
             }
 
-            // Hope for the best.
             val model = solver.model
             val (px, py) = point("X")
             Coordinate(
