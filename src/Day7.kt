@@ -1,11 +1,14 @@
 import Day7.Between
-import Day7.Coordinate
 import Day7.From
 import Day7.Point
 import Day7.part1
+import Day7.part2
 import Day7.resolve
+import com.microsoft.z3.Context
+import com.microsoft.z3.Expr
+import com.microsoft.z3.RatNum
+import com.microsoft.z3.RealExpr
 import java.io.File
-import kotlin.math.abs
 
 fun main() {
     val pointRegex = """(\S+) is at (\S+),(\S+)""".toRegex()
@@ -13,7 +16,7 @@ fun main() {
     val betweenRegex = """(\S+) is between (\S+) and (\S+)""".toRegex()
 
     val instructions = File("inputs/day7.txt")
-        .readLines().associate { line ->
+        .readLines().map { line ->
             when {
                 pointRegex.matches(line) -> {
                     val (_, name, x, y) = pointRegex.find(line)!!.groupValues
@@ -34,30 +37,69 @@ fun main() {
             }
         }
 
-    println(part1(instructions))
-
-    val steps = generateSequence(instructions) {
-        resolve(it)
-    }
-    val allPoints = steps.first { step -> step["HMRNCQ"] is Point }
-    println(allPoints)
+    println(part1(instructions.toMap()))
+    println(part2(instructions.map { it.second }))
 }
 
 
 object Day7 {
-    fun <T> elementPairs(arr: List<T>): Sequence<Pair<T, T>> = sequence {
-        for(i in 0..<arr.size-1)
-            for(j in i+1..<arr.size)
-                yield(arr[i] to arr[j])
-    }
-
     fun part1(instructions: Map<String, Instruction>): Coordinate {
         val steps = generateSequence(instructions) {
             resolve(it)
         }
         val finalSteps = steps.first { step -> step["SHOVEL"] is Point }
         val shovelPoint = finalSteps["SHOVEL"] as Point
-        return Coordinate(shovelPoint.x, shovelPoint.y)
+        return Coordinate(shovelPoint.x.toLong(), shovelPoint.y.toLong())
+    }
+
+    fun part2(instructions: List<Instruction>): Coordinate {
+        return Context().use { ctx ->
+            val solver = ctx.mkSolver()
+            val vars = mutableMapOf<String, Pair<RealExpr, RealExpr>>()
+            val two = ctx.mkReal(2)
+
+            fun point(name: String) = vars.getOrPut(name) {
+                ctx.mkRealConst("${name}_x") to ctx.mkRealConst("${name}_y")
+            }
+
+            for (instruction in instructions) {
+                when (instruction) {
+                    is Point -> {
+                        val (x, y) = point(instruction.name)
+                        solver.add(ctx.mkEq(x, ctx.mkReal(instruction.x)))
+                        solver.add(ctx.mkEq(y, ctx.mkReal(instruction.y)))
+                    }
+                    is From -> {
+                        val (ax, ay) = point(instruction.name)
+                        val (bx, by) = point(instruction.from)
+                        solver.add(ctx.mkEq(ax, ctx.mkAdd(bx, ctx.mkReal(instruction.x))))
+                        solver.add(ctx.mkEq(ay, ctx.mkAdd(by, ctx.mkReal(instruction.y))))
+                    }
+
+                    is Between -> {
+                        val (cx, cy) = point(instruction.name)
+                        val (ax, ay) = point(instruction.a)
+                        val (bx, by) = point(instruction.b)
+                        solver.add(ctx.mkEq(ctx.mkMul(cx, two), ctx.mkAdd(ax, bx)))
+                        solver.add(ctx.mkEq(ctx.mkMul(cy, two), ctx.mkAdd(ay, by)))
+                    }
+                }
+            }
+
+            solver.check()
+            fun Expr<*>.toLong(): Long {
+                val expr = this as RatNum
+                return expr.numerator.int64 / expr.denominator.int64
+            }
+
+            // Hope for the best.
+            val model = solver.model
+            val (px, py) = point("X")
+            Coordinate(
+                x = model.eval(px, true).toLong(),
+                y = model.eval(py, true).toLong(),
+            )
+        }
     }
 
     fun resolve(instructions: Map<String, Instruction>): Map<String, Instruction> {
@@ -97,29 +139,5 @@ object Day7 {
 
     data class Between(override val name: String, val a: String, val b: String) : Instruction
 
-    data class Coordinate(val x: Int, val y: Int)
-
-    data class LinearFunction(val slope: Int, val yIntercept: Int) {
-        fun evaluate(x: Int): Int = slope * x + yIntercept
-    }
-
-    fun calculateLinearFunction(p1: Coordinate, p2: Coordinate): LinearFunction? {
-        // A vertical line (x1 == x2) is not a valid function f(x)
-        if (p1.x == p2.x) return null
-        val slope = (p2.y - p1.y) / (p2.x - p1.x)
-        val yIntercept = p1.y - slope * p1.x
-        return LinearFunction(slope, yIntercept)
-    }
-
-    fun findIntersection(f1: LinearFunction, f2: LinearFunction, epsilon: Double = 1e-9): Coordinate? {
-        // Check if lines are parallel (slopes are equal within floating-point tolerance)
-        if (abs(f1.slope - f2.slope) < epsilon) {
-            return null // No unique crossing point (parallel or identical lines)
-        }
-
-        val x = (f2.yIntercept - f1.yIntercept) / (f1.slope - f2.slope)
-        val y = f1.evaluate(x)
-
-        return Coordinate(x, y)
-    }
+    data class Coordinate(val x: Long, val y: Long)
 }
